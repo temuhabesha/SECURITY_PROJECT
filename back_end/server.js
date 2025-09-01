@@ -34,36 +34,38 @@ const User = mongoose.model('User', userSchema);
 // Middleware to check account lockout
 const checkAccountLock = async (req, res, next) => {
   const user = await User.findOne({ email: req.body.email });
+
   if (user) {
     if (user.lockUntil && user.lockUntil > Date.now()) {
-      return res.status(403).send('Account is temporarily locked.');
+      console.log(user.lockUntil)
+      console.log(user.lockUntil > Date.now())
+       return res.status(403).send('Account is temporarily locked.');
     }
   }
   next();
 };
 
 
-
 // Log login attempts
-app.post('/login', checkAccountLock, async (req, res) => {
+app.post('/login',checkAccountLock, async (req, res) => {
   const { email, password } = req.body;
-
   const user = await User.findOne({ email });
   if (!user) {
-    return res.status(401).send('Invalid email or password.');
+    return res.status(401).send('Invalid email');
   }
 
-  const isMatch = await bcrypt.compare(password, user.password);
+  // const isMatch = await bcrypt.compare(password, user.password);
+  const isMatch = password == user.password;
+  
   if (!isMatch) {
     user.failedAttempts += 1;
-
     if (user.failedAttempts >= 5) {
       user.lockUntil = new Date(Date.now() + 15 * 60 * 1000); // Lock account for 15 minutes
       user.failedAttempts = 0; // Reset attempts
     }
-
     await user.save();
-    return res.status(401).send('Invalid email or password.');
+    return res.status(401).send('Invalid password.');
+
   }
   // Reset failed attempts
   user.failedAttempts = 0;
@@ -71,7 +73,7 @@ app.post('/login', checkAccountLock, async (req, res) => {
   await user.save();
 
   const token = jwt.sign({ id: user._id, email: user.email }, process.env.JWT_SECRET, { expiresIn: '1h' });
-  res.send({ token });
+  return res.send({ token });
 });
 
 // Password reset
@@ -86,6 +88,8 @@ app.post('/forgot-password', async (req, res) => {
   user.resetTokenExpiration = Date.now() + 3600000; // Token valid for 1 hour
   await user.save();
 
+  res.send(process.env.EMAIL)
+    
   const transporter = nodemailer.createTransport({
     service: 'Gmail',
     auth: {
@@ -94,7 +98,7 @@ app.post('/forgot-password', async (req, res) => {
     },
   });
 
-  const resetLink = `http://localhost:3000/reset-password/${token}`;
+  const resetLink = `http://localhost:5000/reset-password/${token}`;
   await transporter.sendMail({
     from: process.env.EMAIL,
     to: email,
